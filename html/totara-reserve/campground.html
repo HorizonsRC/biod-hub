@@ -75,6 +75,11 @@
     a.eyebrow { text-decoration: none; align-self: flex-start; }
     a.eyebrow:hover { text-decoration: underline; }
 
+    /* Back link on the left, Export report on the right */
+    .title-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .title-top a.eyebrow { align-self: center; }
+    .title-top .export-btn { padding: 1px 6px; }
+
     h1 {
       font-family: 'Source Serif 4', serif;
       font-size: 1.55rem;
@@ -250,7 +255,7 @@
   <script>
     /* CAMP_DATA_START */
 const CAMP_DATA = {
-  "generated": "2026-12-16T09:27:39.642782",
+  "generated": "2026-12-16T10:45:07.278157",
   "categories": [
     "Kahikatea non-powered",
     "Kahikatea powered",
@@ -1111,6 +1116,19 @@ const CAMP_DATA = {
             130
           ]
         }
+      },
+      "atSamePoint": {
+        "to": "2021-12-15",
+        "guestNights": 603,
+        "bookings": 126,
+        "siteNights": 235,
+        "adults": 439,
+        "children": 153,
+        "infants": 11,
+        "busiest": {
+          "date": "2021-10-23",
+          "guests": 89
+        }
       }
     },
     {
@@ -1799,6 +1817,19 @@ const CAMP_DATA = {
             130,
             130
           ]
+        }
+      },
+      "atSamePoint": {
+        "to": "2022-12-15",
+        "guestNights": 540,
+        "bookings": 125,
+        "siteNights": 203,
+        "adults": 377,
+        "children": 145,
+        "infants": 18,
+        "busiest": {
+          "date": "2022-10-23",
+          "guests": 82
         }
       }
     },
@@ -2642,6 +2673,19 @@ const CAMP_DATA = {
             130
           ]
         }
+      },
+      "atSamePoint": {
+        "to": "2023-12-15",
+        "guestNights": 599,
+        "bookings": 137,
+        "siteNights": 222,
+        "adults": 445,
+        "children": 116,
+        "infants": 38,
+        "busiest": {
+          "date": "2023-10-21",
+          "guests": 134
+        }
       }
     },
     {
@@ -3473,6 +3517,19 @@ const CAMP_DATA = {
             130
           ]
         }
+      },
+      "atSamePoint": {
+        "to": "2024-12-15",
+        "guestNights": 585,
+        "bookings": 126,
+        "siteNights": 207,
+        "adults": 438,
+        "children": 117,
+        "infants": 30,
+        "busiest": {
+          "date": "2024-12-07",
+          "guests": 58
+        }
       }
     },
     {
@@ -4302,6 +4359,19 @@ const CAMP_DATA = {
             92
           ]
         }
+      },
+      "atSamePoint": {
+        "to": "2025-12-15",
+        "guestNights": 510,
+        "bookings": 121,
+        "siteNights": 189,
+        "adults": 366,
+        "children": 121,
+        "infants": 23,
+        "busiest": {
+          "date": "2025-12-13",
+          "guests": 52
+        }
       }
     },
     {
@@ -4856,6 +4926,12 @@ const CAMP_DATA = {
       return out;
     }
 
+    // Axis title, turned to read up the left edge, centred on the plot height
+    const Y_TITLE_ML = 58;   // left margin for charts with an axis title
+    const yTitle = (txt, mt, ch) =>
+      `<text transform="translate(11 ${(mt + ch / 2).toFixed(1)}) rotate(-90)" text-anchor="middle"
+             font-size="10.5" font-weight="600" fill="var(--muted)">${txt}</text>`;
+
     // ── Tooltip ───────────────────────────────────────────────────────────────
     // The page is scaled by fit.js, so mouse coordinates are divided by its scale.
     const scaleNow = () => (window.fitScale ? window.fitScale() : 1);
@@ -4877,7 +4953,7 @@ const CAMP_DATA = {
     // ── Daily guests, selected season over the one before ────────────────────
     function dailyChart(host, s, prev) {
       const W = host.clientWidth, H = host.clientHeight;
-      const ml = 42, mr = 10, mt = 8, mb = 22;
+      const ml = Y_TITLE_ML, mr = 10, mt = 8, mb = 22;
       const cw = W - ml - mr, ch = H - mt - mb;
       const oct1 = new Date(seasonYear(s.season), 9, 1);
       const from = day(s.from);
@@ -4955,6 +5031,7 @@ const CAMP_DATA = {
       }).join('');
 
       host.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
+        ${yTitle('Guests each night', mt, ch)}
         ${yGrid(sc, yOf, ml, W - mr)}
         ${eventSvg}
         <line x1="${ml}" y1="${yOf(0)}" x2="${W - mr}" y2="${yOf(0)}" stroke="var(--caption)" stroke-width="1"/>
@@ -4991,32 +5068,50 @@ const CAMP_DATA = {
       });
     }
 
-    // ── Guest nights by month, one line per season ────────────────────────────
+    // ── Average guests per night, by month, one line per season ──────────────
+    // Each month's guest nights ÷ the nights the campground was open that month
+    // (season open range less closures, and only nights counted so far in a
+    // season under way). null for a month with no open nights.
+    function monthlyPerNight(s) {
+      const nights = new Array(12).fill(0);
+      const n = s.occupancy && s.occupancy.nightly;
+      const start = day(n ? n.from : s.from);
+      const len = n ? n.open.length : s.daily.length;
+      for (let i = 0; i < len; i++) {
+        if (n && !n.open[i]) continue;
+        nights[(addDays(start, i).getMonth() + 6) % 12]++;   // July = 0
+      }
+      return s.monthly.map((v, i) => (nights[i] ? { avg: v / nights[i], nights: nights[i] } : null));
+    }
+    const perNightTxt = v => (v < 10 ? v.toFixed(1) : fmt(Math.round(v)));
+
     function monthlyChart(host, seasons) {
       const W = host.clientWidth, H = host.clientHeight;
-      const ml = 42, mr = 14, mt = 8, mb = 22;
+      const ml = Y_TITLE_ML, mr = 14, mt = 8, mb = 22;
       const cw = W - ml - mr, ch = H - mt - mb;
 
-      // Months any season has guests in, filled in between (normally Oct → Apr)
+      // Months any season was open in, filled in between (normally Oct → Apr)
+      const per = seasons.map(monthlyPerNight);
       const used = [];
-      seasons.forEach(s => s.monthly.forEach((v, i) => { if (v > 0) used.push(i); }));
+      per.forEach(p => p.forEach((v, i) => { if (v) used.push(i); }));
       const first = Math.min(...used), last = Math.max(...used);
       const idx = Array.from({ length: last - first + 1 }, (_, k) => first + k);
       const n = idx.length;
       const xOf = k => ml + (n > 1 ? k / (n - 1) * cw : cw / 2);
 
-      // A season still under way stops at the month it has reached
-      const vals = seasons.map(s => {
-        const t = day(s.to), reached = (t.getMonth() - 6 + 12) % 12;
-        return idx.map(i => (s.inProgress && i > reached) ? null : s.monthly[i]);
-      });
+      const vals = per.map(p => idx.map(i => (p[i] ? p[i].avg : null)));
       const sc = niceScale(Math.max(...vals.flat().filter(v => v !== null), 1));
       const yOf = v => mt + ch - v / sc.top * ch;
 
       const lines = seasons.map((s, si) => {
         const on = s.season === SEL, col = seasonColour(si, seasons.length);
-        let d = '';
-        vals[si].forEach((v, k) => { if (v !== null) d += `${d ? 'L' : 'M'}${xOf(k).toFixed(1)},${yOf(v).toFixed(1)}`; });
+        // A month with no open nights breaks the line
+        let d = '', gap = true;
+        vals[si].forEach((v, k) => {
+          if (v === null) { gap = true; return; }
+          d += `${gap ? 'M' : 'L'}${xOf(k).toFixed(1)},${yOf(v).toFixed(1)}`;
+          gap = false;
+        });
         const dots = vals[si].map((v, k) => v === null ? '' :
           `<circle cx="${xOf(k).toFixed(1)}" cy="${yOf(v).toFixed(1)}" r="${on ? 3.5 : 2.5}" fill="${col}" stroke="#fff" stroke-width="1.5"/>`).join('');
         return { on, svg: `<path d="${d}" fill="none" stroke="${col}" stroke-width="${on ? 3 : 1.75}" stroke-linejoin="round"/>${dots}` };
@@ -5028,6 +5123,7 @@ const CAMP_DATA = {
         `<text x="${xOf(k).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--caption)">${SEASON_MONTHS[i]}</text>`).join('');
 
       host.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
+        ${yTitle('Average guests per night', mt, ch)}
         ${yGrid(sc, yOf, ml, W - mr)}
         <line x1="${ml}" y1="${yOf(0)}" x2="${W - mr}" y2="${yOf(0)}" stroke="var(--caption)" stroke-width="1"/>
         <line class="xh" x1="0" x2="0" y1="${mt}" y2="${mt + ch}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
@@ -5042,13 +5138,14 @@ const CAMP_DATA = {
         const x = xOf(k).toFixed(1);
         xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('visibility', 'visible');
         const rows = seasons.map((s, si) => {
-          const v = vals[si][k];
-          const txt = v === null ? 'not yet' : fmt(v);
-          const lbl = `${s.season}${s.inProgress && v !== null ? ' (so far)' : ''}`;
+          const p = per[si][idx[k]];
+          const txt = p ? `${perNightTxt(p.avg)} a night over ${p.nights} night${p.nights === 1 ? '' : 's'} open`
+                        : (s.inProgress ? 'not yet' : 'closed');
+          const lbl = `${s.season}${s.inProgress && p ? ' (so far)' : ''}`;
           return `<div class="row"><span class="swatch line" style="background:${seasonColour(si, seasons.length)}"></span>
             ${s.season === SEL ? `<b>${lbl}: ${txt}</b>` : `${lbl}: ${txt}`}</div>`;
         }).reverse().join('');
-        showTip(e, `<b>${SEASON_MONTHS[idx[k]]} &middot; guest nights</b>${rows}`);
+        showTip(e, `<b>${SEASON_MONTHS[idx[k]]} &middot; average guests per night</b>${rows}`);
       });
       hit.addEventListener('mouseleave', () => { hideTip(); xh.setAttribute('visibility', 'hidden'); });
     }
@@ -5066,7 +5163,7 @@ const CAMP_DATA = {
     // One line per site type, selected season, months it was open
     function occupancyChart(host, s) {
       const W = host.clientWidth, H = host.clientHeight;
-      const ml = 42, mr = 14, mt = 8, mb = 22;
+      const ml = Y_TITLE_ML, mr = 14, mt = 8, mb = 22;
       const cw = W - ml - mr, ch = H - mt - mb;
       const cats = Object.entries(s.occupancy.byCategory)
         .filter(([, o]) => o.available > 0)
@@ -5102,6 +5199,7 @@ const CAMP_DATA = {
         `<text x="${xOf(k).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--caption)">${SEASON_MONTHS[i]}</text>`).join('');
 
       host.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
+        ${yTitle('Sites booked (%)', mt, ch)}
         ${grid}
         <line x1="${ml}" y1="${yOf(0)}" x2="${W - mr}" y2="${yOf(0)}" stroke="var(--caption)" stroke-width="1"/>
         <line class="xh" x1="0" x2="0" y1="${mt}" y2="${mt + ch}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
@@ -5181,12 +5279,13 @@ const CAMP_DATA = {
       svg.addEventListener('mouseleave', hideTip);
     }
 
-    // ── Guest nights by age group, stacked, one bar per season ────────────────
+    // ── Age groups as a share of each season's guest nights, 100% stacked ─────
     function agesChart(host, seasons) {
       const W = host.clientWidth, H = host.clientHeight;
-      const ml = 42, mr = 6, mt = 16, mb = 22;
+      // Top margin leaves room for the under-5 % above the bar
+      const ml = Y_TITLE_ML, mr = 6, mt = 18, mb = 22;
       const cw = W - ml - mr, ch = H - mt - mb;
-      const sc = niceScale(Math.max(...seasons.map(s => s.guestNights), 1));
+      const sc = { step: 25, top: 100 };
       const yOf = v => mt + ch - v / sc.top * ch;
       const band = cw / seasons.length, bw = Math.min(band * 0.58, 46);
 
@@ -5196,26 +5295,33 @@ const CAMP_DATA = {
         let cum = 0;
         const segs = AGES.map(([key, label, col]) => {
           const v = s[key];
-          if (!v) return '';
-          const y0 = yOf(cum), y1 = yOf(cum + v);
-          cum += v;
-          const pct = Math.round(v / s.guestNights * 100);
+          if (!v || !s.guestNights) return '';
+          const share = v / s.guestNights * 100;
+          const y0 = yOf(cum), y1 = yOf(cum + share);
+          cum += share;
           // 2px gap between segments
           const h = Math.max(y0 - y1 - 2, 1);
+          // % inside the segment when there is room (white on the dark adults
+          // teal); the thin top segment (under 5s) always has its % just above
+          // the bar, so it reads the same at every chart size
+          const top = key === AGES[AGES.length - 1][0], inside = h >= 13 && !top;
+          const lbl = inside || top ? `<text x="${(x + bw / 2).toFixed(1)}"
+                  y="${(inside ? y1 + h / 2 + 3.5 : y1 - 4).toFixed(1)}" text-anchor="middle"
+                  font-size="10" font-weight="600" fill="${inside && key === 'adults' ? '#fff' : 'var(--navy)'}"
+                  pointer-events="none">${Math.round(share)}%</text>` : '';
           return `<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}"
                     fill="${col}" opacity="${on ? 1 : 0.55}" rx="2"
-                    data-tip="<b>${s.season}${s.inProgress ? ' (so far)' : ''}</b><br>${label}: ${fmt(v)} guest nights (${pct}%)"/>`;
+                    data-tip="<b>${s.season}${s.inProgress ? ' (so far)' : ''}</b><br>${label}: ${Math.round(share)}% (${fmt(v)} of ${fmt(s.guestNights)} guest nights)"/>${lbl}`;
         }).join('');
         const tx = (x + bw / 2).toFixed(1);
         return `${segs}
-          <text x="${tx}" y="${(yOf(s.guestNights) - 5).toFixed(1)}" text-anchor="middle" font-size="10"
-                font-weight="${on ? 600 : 400}" fill="var(--muted)">${fmt(s.guestNights)}</text>
           <text x="${tx}" y="${H - 6}" text-anchor="middle" font-size="10.5" font-weight="${on ? 700 : 400}"
                 fill="${on ? 'var(--navy)' : 'var(--caption)'}">${s.season}</text>`;
       }).join('');
 
       host.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
-        ${yGrid(sc, yOf, ml, W - mr)}
+        ${yTitle('% of guest nights', mt, ch)}
+        ${yGrid(sc, yOf, ml, W - mr).replace(/>([\d,.]+)<\/text>/g, '>$1%</text>')}
         ${bars}
       </svg>`;
       const svg = host.querySelector('svg');
@@ -5224,6 +5330,14 @@ const CAMP_DATA = {
         t ? showTip(e, t) : hideTip();
       });
       svg.addEventListener('mouseleave', hideTip);
+    }
+
+    // Busy nights: at least half the sites booked ('' before there is a site list)
+    function busyNightsText(s) {
+      const nightly = s.occupancy && s.occupancy.nightly;
+      if (!nightly) return '';
+      const n = nightly.booked.filter((b, i) => nightly.open[i] && b / nightly.open[i] >= BUSY).length;
+      return n ? `${n} night${n === 1 ? '' : 's'} at least half full` : 'No nights half full';
     }
 
     // ── Tiles ─────────────────────────────────────────────────────────────────
@@ -5280,12 +5394,8 @@ const CAMP_DATA = {
         </div>`;
       }).join('');
       const occCats = occ ? Object.keys(occ.byCategory).filter(k => occ.byCategory[k].available > 0).sort() : [];
-      // Busy nights: at least half the sites booked
       const busySites = nightSites(s, busy);
-      const nightly = occ && occ.nightly;
-      const busyN = nightly ? nightly.booked.filter((b, i) => nightly.open[i] && b / nightly.open[i] >= BUSY).length : null;
-      const busyTxt = busyN === null ? '' :
-        busyN ? `${busyN} night${busyN === 1 ? '' : 's'} at least half full` : 'No nights half full';
+      const busyTxt = busyNightsText(s);
 
       const soFar = s.inProgress ? ' so far' : '';
       EXPORTS = {
@@ -5304,21 +5414,24 @@ const CAMP_DATA = {
           file: `Weekends_vs_weeknights_${s.season}`,
           legend: WEEK_LEGEND.map(([label, colour]) => ({ label, colour })),
         } : {
-          title: 'Guest nights by month',
-          file: 'Guest_nights_by_month',
+          title: 'Average guests per night, by month',
+          file: 'Average_guests_per_night_by_month',
           legend: seasons.map((x, i) => ({ label: x.season + (x.inProgress ? ' (so far)' : ''),
                                            colour: seasonColour(i, seasons.length), line: true })),
         },
         'ages-host': {
-          title: 'Guest nights by age group',
-          file: 'Guest_nights_by_age_group',
+          title: 'Guests by age group (% of guest nights)',
+          file: 'Guests_by_age_group',
           legend: AGES.map(([, label, colour]) => ({ label, colour })),
         },
       };
       root.innerHTML = `
         <div class="head">
           <div class="title-block">
-            <a class="eyebrow" href="https://experience.arcgis.com/experience/0b02dc0ca9c545f7bf31fe3ea20ace1a?draft=true" target="_blank" rel="noopener">← Tōtara Reserve</a>
+            <div class="title-top">
+              <a class="eyebrow" href="https://experience.arcgis.com/experience/0b02dc0ca9c545f7bf31fe3ea20ace1a?draft=true" target="_blank" rel="noopener">← Tōtara Reserve</a>
+              <button class="export-btn" data-report title="Open every chart for this season as a printable report, to save as PDF">${EXPORT_ICON}Export report</button>
+            </div>
             <h1>Campground</h1>
             <div class="seasons">${seasons.map(x =>
               `<button class="season-btn${x.season === SEL ? ' on' : ''}" data-season="${x.season}">${x.season}</button>`).join('')}</div>
@@ -5367,12 +5480,12 @@ const CAMP_DATA = {
           <div class="card">
             <div class="card-head">
               <span class="badge">${{
-                guests: 'Guest nights by month',
+                guests: 'Average guests per night, by month',
                 occ: `Site occupancy by month &middot; ${s.season}${soFar}`,
                 weekends: `Weekends vs weeknights &middot; ${s.season}${soFar}`,
               }[MONTH_MODE]}</span>
               <div class="head-right">
-                ${occ ? `<div class="modes">${[['guests', 'Guest nights'], ['occ', 'Occupancy'], ['weekends', 'Weekends']].map(([k, label]) =>
+                ${occ ? `<div class="modes">${[['guests', 'Guests'], ['occ', 'Occupancy'], ['weekends', 'Weekends']].map(([k, label]) =>
                   `<button class="season-btn${MONTH_MODE === k ? ' on' : ''}" data-mode="${k}">${label}</button>`).join('')}
                 </div>` : ''}
                 ${exportBtn('monthly-host')}
@@ -5395,7 +5508,7 @@ const CAMP_DATA = {
 
           <div class="card">
             <div class="card-head">
-              <span class="badge">Guest nights by age group</span>
+              <span class="badge">Guests by age group</span>
               ${exportBtn('ages-host')}
             </div>
             <div class="legend">${AGES.map(([, label, col]) =>
@@ -5508,6 +5621,284 @@ const CAMP_DATA = {
       win.document.close();
     }
 
+    // ── Export report ─────────────────────────────────────────────────────────
+    // Every chart for the selected season on one printable A4 page, opened in a
+    // new tab (ExB blocks printing from inside an embed). The tab's "Save as
+    // PDF" button opens the browser's print dialog. Figures are the page's own:
+    // the tiles and site types are copied from the page as shown, and the charts
+    // are drawn again by the same functions at report size.
+    const REPORT_W = 560;   // charts drawn at this width, then scaled up to fill the A4 column
+
+    // Draw one chart off screen and return its SVG, with the hover layers removed
+    function reportSvg(draw, w, h) {
+      const box = document.createElement('div');
+      box.style.cssText = `position:absolute;left:-10000px;top:0;width:${w}px;height:${h}px;`;
+      document.body.appendChild(box);
+      try {
+        draw(box);
+        const svg = box.querySelector('svg');
+        if (!svg) return '';
+        svg.querySelectorAll('.xh, .xd, .hit').forEach(n => n.remove());
+        svg.querySelectorAll('[data-tip]').forEach(n => n.removeAttribute('data-tip'));
+        return `<div class="r-chart">${resolveVars(svg.outerHTML)}</div>`;
+      } finally {
+        box.remove();
+      }
+    }
+
+    // Site occupancy (%) of a season from its first night up to `cut`, from the
+    // nightly sites booked / open: the same sum as the tiles' comparison
+    function occToDate(x, cut) {
+      const n = x.occupancy && x.occupancy.nightly;
+      if (!n) return null;
+      const start = day(n.from);
+      let booked = 0, open = 0;
+      for (let i = 0; i < n.open.length && addDays(start, i) <= cut; i++) {
+        booked += n.booked[i];
+        open += n.open[i];
+      }
+      return open ? booked / open * 100 : null;
+    }
+
+    // Guests, open nights and busiest night per month (July = 0) of a season,
+    // counting nights up to `cut` only (null = the whole season). Nights open
+    // are the same as the by-month chart's.
+    function monthStats(x, cut) {
+      const out = Array.from({ length: 12 }, () => ({ guests: 0, nights: 0, busiest: null }));
+      const n = x.occupancy && x.occupancy.nightly;
+      const nFrom = n ? day(n.from) : null;
+      const openOn = d => {
+        if (!n) return true;
+        const i = diffDays(d, nFrom);
+        return i >= 0 && i < n.open.length && n.open[i] > 0;
+      };
+      const start = day(x.from);
+      x.daily.forEach((v, i) => {
+        const d = addDays(start, i);
+        if (cut && d > cut) return;
+        const m = out[(d.getMonth() + 6) % 12];
+        m.guests += v;
+        if (openOn(d)) m.nights++;
+        if (v > 0 && (!m.busiest || v > m.busiest.guests)) m.busiest = { guests: v, date: d };
+      });
+      return out;
+    }
+
+    // Earlier season's cut-off when comparing with a season under way
+    const prevCut = (s, prev) => (s.inProgress && prev && prev.atSamePoint ? day(prev.atSamePoint.to) : null);
+
+    // Month by month under the daily chart: the selected season against the
+    // one before (to the same date, while the season is under way)
+    function monthTable(s, prev) {
+      const cur = monthStats(s, null), old = prev ? monthStats(prev, prevCut(s, prev)) : null;
+      const to = day(s.to), lastIdx = (to.getMonth() + 6) % 12;
+      const months = cur.map((m, i) => i).filter(i => cur[i].nights || cur[i].guests || (old && !s.inProgress && old[i].nights));
+      if (!months.length) return '';
+      const avg = m => (m && m.nights ? perNightTxt(m.guests / m.nights) : '–');
+      const rows = months.map(i => {
+        const m = cur[i];
+        const partial = s.inProgress && i === lastIdx;
+        return `<tr>
+          <td>${SEASON_MONTHS[i]}${partial ? ` (to ${to.getDate()} ${MONTHS[to.getMonth()]})` : ''}</td>
+          <td>${m.nights || '–'}</td>
+          <td>${avg(m)}</td>
+          ${old ? `<td>${avg(old[i])}</td>` : ''}
+          <td>${m.busiest ? `${fmt(m.busiest.guests)} on ${m.busiest.date.getDate()} ${MONTHS[m.busiest.date.getMonth()]}` : '–'}</td>
+        </tr>`;
+      }).join('');
+      return `<table class="r-table r-gap">
+        <thead><tr><th>Month</th><th>Nights open</th><th>Avg guests per night, ${s.season}</th>
+          ${old ? `<th>Avg guests per night, ${prev.season}</th>` : ''}<th>Busiest night, ${s.season}</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    }
+    function monthTableNote(s, prev) {
+      const c = prevCut(s, prev);
+      return `Average guests per night is the month’s guest nights divided by the nights the campground was open.${
+        c ? ` ${prev.season} is counted to ${c.getDate()} ${MONTHS[c.getMonth()]} ${c.getFullYear()}, the same point in the season.` : ''}`;
+    }
+
+    const reportLegend = items => items.map(it => `
+      <span class="legend-item${it.on ? ' on' : ''}"><span class="swatch${it.line ? ' line' : ''}${it.dash ? ' dash' : ''}"
+        style="--c:${it.colour};background:${it.dash ? 'none' : it.colour}"></span>${it.label}</span>`).join('');
+
+    const REPORT_VARS = ['--navy', '--bg', '--surface', '--border', '--muted', '--caption', '--forest', '--forest-lt',
+      '--lime', '--adults', '--children', '--infants', '--prev', '--kereru', '--kahikatea', '--weeknight'];
+
+    function openReport() {
+      const d = CAMP_DATA;
+      if (!d || !d.seasons || !d.seasons.length) return;
+      hideTip();
+      const win = window.open('', '_blank');
+      if (!win) { alert('Allow pop-ups for this site to open the report.'); return; }
+
+      const seasons = d.seasons;
+      const si = seasons.findIndex(x => x.season === SEL);
+      const s = seasons[si], prev = si > 0 ? seasons[si - 1] : null;
+      const occ = s.occupancy || null;
+      const occCats = occ ? Object.keys(occ.byCategory).filter(k => occ.byCategory[k].available > 0).sort() : [];
+      const soFar = s.inProgress ? ' so far' : '';
+      const gd = new Date(d.generated);
+      const gen = `${gd.getDate()} ${MONTHS[gd.getMonth()]} ${gd.getFullYear()}`;
+      const tiles = document.querySelector('#root .tiles');
+      const cats = document.querySelector('#root .cat-list');
+
+      const from = day(s.from), to = day(s.to);
+      const events = EVENTS.filter(ev => day(ev.date) >= from && day(ev.date) <= to)
+        .map(ev => `${ev.label}, ${longDate(day(ev.date))}${ev.note ? `: ${ev.note}` : ''}.`).join(' ');
+
+      const section = (title, right, legend, body, note) => `
+        <section>
+          <div class="r-row"><span class="badge">${title}</span>${right ? `<span class="card-sub">${right}</span>` : ''}</div>
+          ${legend ? `<div class="legend">${legend}</div>` : ''}
+          ${body}
+          ${note ? `<p class="card-sub r-note">${note}</p>` : ''}
+        </section>`;
+
+      const parts = [
+        section(`Guests each night &middot; ${s.season}${soFar}`, busyNightsText(s),
+          reportLegend([{ label: s.season, colour: 'var(--forest)', line: true, on: true },
+                        ...(prev ? [{ label: `${prev.season}, same dates`, colour: 'var(--prev)', line: true }] : [])]),
+          reportSvg(h => dailyChart(h, s, prev), REPORT_W, 270) + monthTable(s, prev),
+          [events, monthTableNote(s, prev)].filter(Boolean).join(' ')),
+        section(`Guest nights by site type &middot; ${s.season}${soFar}`, '', '',
+          `<div class="cat-list">${cats ? cats.innerHTML : ''}</div>`, CAT_NOTES[s.season] || ''),
+        section('Average guests per night, by month &middot; every season', '',
+          reportLegend(seasons.map((x, i) => ({ label: x.season + (x.inProgress ? ' (so far)' : ''),
+            colour: seasonColour(i, seasons.length), line: true, on: x.season === SEL }))),
+          reportSvg(h => monthlyChart(h, seasons), REPORT_W, 250),
+          'Each month’s guest nights divided by the nights the campground was open that month.'),
+      ];
+      if (occ) parts.push(
+        section(`Site occupancy by month &middot; ${s.season}${soFar}`, 'Site nights booked ÷ site nights open',
+          reportLegend(occCats.map(name => ({ label: name, colour: catStyle(name).colour, line: true, dash: catStyle(name).dash }))),
+          reportSvg(h => occupancyChart(h, s), REPORT_W, 230)),
+        section(`Weekends vs weeknights &middot; ${s.season}${soFar}`, '% of sites booked',
+          reportLegend(WEEK_LEGEND.map(([label, colour]) => ({ label, colour }))),
+          reportSvg(h => weekendsChart(h, s), REPORT_W, 38 * (occCats.length + 1) + 8)),
+      );
+      parts.push(
+        section('Guests by age group &middot; every season', '% of guest nights',
+          reportLegend(AGES.map(([, label, colour]) => ({ label, colour }))),
+          reportSvg(h => agesChart(h, seasons), REPORT_W, 250)),
+      );
+
+      // Season tables: exact figures to quote. While a season is under way,
+      // first every season at the same point (atSamePoint, from the export
+      // script), then whole seasons.
+      const shortDate = d => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+      const tableRow = (x, t, occPct, upTo) => `<tr${x.season === SEL ? ' class="on"' : ''}>
+          <td>${x.season}${upTo ? '' : x.inProgress ? ' (so far)' : ''}</td>
+          ${upTo ? `<td>${shortDate(upTo)}</td>` : ''}
+          <td>${fmt(t.guestNights)}</td>
+          <td>${fmt(t.bookings)}</td>
+          <td>${(t.bookings ? t.siteNights / t.bookings : 0).toFixed(1)} nights</td>
+          <td>${pctTxt(occPct)}</td>
+          <td>${t.busiest ? `${fmt(t.busiest.guests)} on ${shortDate(day(t.busiest.date))}` : '–'}</td>
+        </tr>`;
+      const table = (rowsHtml, withUpTo) => `<table class="r-table">
+          <thead><tr><th>Season</th>${withUpTo ? '<th>Up to</th>' : ''}<th>Guest nights</th><th>Bookings</th>
+                     <th>Average stay</th><th>Site occupancy</th><th>Busiest night (guests)</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>`;
+      const defs = 'Average stay is site nights per booking. Site occupancy is site nights booked ÷ site nights open.';
+
+      const current = seasons.find(x => x.inProgress);
+      const earlier = current ? seasons.filter(x => x.atSamePoint) : [];
+      if (current && earlier.length) {
+        const rowsSoFar = earlier.map(x => {
+          const cut = day(x.atSamePoint.to);
+          return tableRow(x, x.atSamePoint, occToDate(x, cut), cut);
+        }).join('') + tableRow(current, current, current.occupancy ? pct(current.occupancy.all) : null, day(current.to));
+        parts.push(section(`Season so far &middot; every season at the same point`, '', '', table(rowsSoFar, true),
+          `${current.season} is counted to ${shortDate(day(current.to))}. Each earlier season is counted to the same date
+           that season, so the rows compare like with like. ${defs}`));
+      }
+      parts.push(section('Whole seasons', '', '',
+        table(seasons.map(x => tableRow(x, x, x.occupancy ? pct(x.occupancy.all) : null, null)).join(''), false),
+        `${current ? `${current.season} is the season so far, so it is not yet comparable with the whole seasons above it. ` : ''}${defs}`));
+
+      const vars = REPORT_VARS.map(n => `${n}:${cssVar(n)};`).join('');
+      const title = `Tōtara Reserve campground report ${s.season}`;
+      win.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${title}</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400;600;700&family=Source+Serif+4:wght@600&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { ${vars} }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: 'Source Sans 3', Arial, sans-serif; color: var(--navy); background: #d9d9d9; }
+  .bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: center; align-items: center; gap: 16px;
+         padding: 10px; background: #222; color: #ddd; font-size: 14px; }
+  .bar button { font: inherit; font-weight: 600; background: #047f67; color: #fff; border: 0; border-radius: 6px;
+                padding: 8px 20px; cursor: pointer; }
+  .page { width: 210mm; margin: 20px auto; padding: 12mm; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.15); }
+  @media print {
+    body { background: #fff; }
+    .bar { display: none; }
+    .page { width: auto; margin: 0; padding: 0; box-shadow: none; }
+  }
+  .r-top { border-bottom: 3px solid var(--forest); padding-bottom: 10px; margin-bottom: 12px; }
+  .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--forest); }
+  h1 { font-family: 'Source Serif 4', Georgia, serif; font-size: 24px; font-weight: 600; line-height: 1.2; margin: 3px 0 2px; }
+  .r-sub { font-size: 12px; color: var(--muted); }
+  .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
+  .tile, section { border: 1px solid var(--border); border-top: 3px solid var(--forest); border-radius: 6px;
+                   break-inside: avoid; page-break-inside: avoid; }
+  .tile { padding: 7px 9px; display: flex; flex-direction: column; gap: 3px; }
+  .tile-label, .badge { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+  .tile-label { color: var(--caption); }
+  .badge { color: var(--forest); }
+  .tile-val { font-size: 22px; font-weight: 300; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .tile-sub { font-size: 10.5px; color: var(--caption); }
+  section { padding: 9px 14px 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .r-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .card-sub { font-size: 10.5px; color: var(--caption); }
+  .legend { display: flex; flex-wrap: wrap; gap: 3px 14px; }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+  .legend-item.on { color: var(--navy); font-weight: 600; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  .swatch.line { height: 3px; width: 14px; }
+  .swatch.line.dash { width: 18px; border-radius: 0;
+    background-image: linear-gradient(90deg, var(--c) 0 6px, transparent 6px 9px, var(--c) 9px 15px, transparent 15px) !important; }
+  .r-chart svg { display: block; width: 100%; height: auto; overflow: visible; font-family: 'Source Sans 3', Arial, sans-serif; }
+  .cat-list { display: flex; flex-direction: column; gap: 8px; }
+  .cat-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: baseline; }
+  .cat-name { font-size: 12px; font-weight: 600; }
+  .cat-val { font-size: 13px; font-weight: 300; font-variant-numeric: tabular-nums; text-align: right; }
+  .cat-bar-wrap { grid-column: 1 / -1; height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+  .cat-bar { height: 100%; background: var(--forest); border-radius: 4px; }
+  .cat-meta { grid-column: 1 / -1; font-size: 10.5px; color: var(--caption); font-variant-numeric: tabular-nums; }
+  .cat-meta b { color: var(--muted); font-weight: 600; }
+  .r-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .r-table th { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--caption);
+                text-align: right; padding: 4px 8px; border-bottom: 2px solid var(--border); }
+  .r-table td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+  .r-table th:first-child, .r-table td:first-child { text-align: left; }
+  .r-table tr.on td { font-weight: 600; background: var(--forest-lt); }
+  .r-table.r-gap { margin-top: 8px; }
+  .r-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 10px; color: var(--caption); margin-top: 2px; }
+</style></head>
+<body>
+  <div class="bar">Pick <b>Save as PDF</b> as the printer. Pages are A4.<button onclick="window.print()">Save as PDF</button></div>
+  <div class="page">
+    <div class="r-top">
+      <div class="eyebrow">Tōtara Reserve Regional Park</div>
+      <h1>Campground report &middot; ${s.season} season</h1>
+      <div class="r-sub">${s.inProgress ? `Season under way: figures as at ${gen}${prev ? `, compared with the same point in ${prev.season}` : ''}`
+                                         : `Full season${prev ? `, compared with ${prev.season}` : ''}`}</div>
+    </div>
+    <div class="tiles">${tiles ? tiles.innerHTML : ''}</div>
+    ${parts.join('')}
+    <div class="r-foot">
+      <span>Data: Tōtara Reserve campground bookings (Newbook) &middot; A guest night is one person staying one night</span>
+      <span>Updated ${gen}</span>
+    </div>
+  </div>
+</body></html>`);
+      win.document.close();
+    }
+
     // Draw each chart at its box's real size. Skipped while the frame has no
     // size yet (ExB can mount embeds hidden); the ResizeObserver draws again.
     function drawCharts() {
@@ -5527,6 +5918,7 @@ const CAMP_DATA = {
     }
 
     document.addEventListener('click', e => {
+      if (e.target.closest('[data-report]')) { openReport(); return; }
       const ex = e.target.closest('[data-export]');
       if (ex) { exportChart(ex.dataset.export); return; }
       const m = e.target.closest('[data-mode]');

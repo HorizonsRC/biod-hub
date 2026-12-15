@@ -2348,7 +2348,7 @@ def extract_campground_data() -> dict | None:
     df["guests"] = df[list(CAMP_AGES)].sum(axis=1)
     df["year"] = df["date"].map(_camp_season_year)
 
-    seasons = []
+    seasons, years = [], []
     for y, ds in df.groupby("year"):
         start = min(datetime.date(y, 10, 1), ds["date"].min())
         end = max(datetime.date(y + 1, 4, 30), ds["date"].max())
@@ -2382,11 +2382,31 @@ def extract_campground_data() -> dict | None:
                 s["prevToDate"]["occupancy"] = _camp_occupancy(
                     prev, sites, prev["date"].min(), min(cut, prev["date"].max()))["all"]
         seasons.append(s)
+        years.append(int(y))
         occ = s.get("occupancy", {}).get("all")
         log.info(f"  {s['season']}: {s['guestNights']} guest nights, {s['bookings']} bookings, "
                  f"{s['siteNights']} site nights"
                  + (f", {occ['siteNights'] / occ['available']:.2%} occupied" if occ and occ["available"] else "")
                  + (" (so far)" if s["inProgress"] else ""))
+
+    # Every earlier season at the same point as the one under way (same number
+    # of days since 1 October), for the report's season-so-far table. Bookings
+    # and stays need the booking ids, so this is done here, not in the page.
+    current = [(y, s) for y, s in zip(years, seasons) if s["inProgress"]]
+    if current:
+        cy, cs = current[-1]
+        since_oct = datetime.date.fromisoformat(cs["to"]) - datetime.date(cy, 10, 1)
+        for y, s in zip(years, seasons):
+            cut = datetime.date(y, 10, 1) + since_oct
+            dp = df[(df["year"] == y) & (df["date"] <= cut)]
+            if y >= cy or dp.empty:
+                continue
+            daily = dp.groupby("date")["guests"].sum()
+            s["atSamePoint"] = {
+                "to": cut.isoformat(),
+                **_camp_totals(dp),
+                "busiest": {"date": daily.idxmax().isoformat(), "guests": int(daily.max())},
+            }
 
     return {
         "generated": datetime.datetime.now().isoformat(),
