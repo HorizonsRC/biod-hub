@@ -258,7 +258,7 @@
     /* CAMP_DATA_START */
 const CAMP_DATA = {
   "upcoming": null,
-  "generated": "2026-12-16T11:41:09.760402",
+  "generated": "2026-12-16T12:06:26.146056",
   "categories": [
     "Kahikatea non-powered",
     "Kahikatea powered",
@@ -4857,7 +4857,14 @@ const CAMP_DATA = {
         "adults": 814,
         "children": 331,
         "infants": 85,
+        "people": {
+          "total": 379,
+          "adults": 251,
+          "children": 105,
+          "infants": 23
+        },
         "unconfirmedBookings": 14,
+        "unconfirmedPeople": 36,
         "unconfirmedGuestNights": 131,
         "busiest": {
           "date": "2026-12-31",
@@ -5756,8 +5763,11 @@ const CAMP_DATA = {
       const open = a.open ? a.open.reduce((t, v) => t + v, 0) : 0;
       const booked = a.booked.reduce((t, v) => t + v, 0);
       const bd = day(a.busiest.date), bs = aheadSites(a, bd);
+      const p = a.people;
       return `
-        ${tile(`Guest nights booked &middot; ${s.season}`, fmt(a.guestNights), `As at ${gen}`)}
+        ${p ? tile(`People booked &middot; ${s.season}`, fmt(p.total),
+                   `${fmt(p.adults)} adults, ${fmt(p.children + p.infants)} children &middot; as at ${gen}`)
+            : tile(`Guest nights booked &middot; ${s.season}`, fmt(a.guestNights), `As at ${gen}`)}
         ${tile('Bookings', fmt(a.bookings),
             a.unconfirmedBookings ? `${fmt(a.unconfirmedBookings)} not yet confirmed` : 'All confirmed')}
         ${tile('Sites booked', open ? pctTxt(booked / open * 100) : '–', 'Of site nights open this season')}
@@ -5768,12 +5778,17 @@ const CAMP_DATA = {
     }
 
     // One line for under the daily chart: what is booked from the update day on
-    function aheadText(s, gen) {
+    // People booked = each booking's party counted once. `full` (the report)
+    // adds the age groups.
+    function aheadText(s, gen, full = false) {
       const a = s.inProgress && s.ahead;
       if (!a) return '';
-      const bd = day(a.busiest.date);
-      return `Booked ahead at ${gen}: <b>${fmt(a.guestNights)} guest nights</b> &middot; ${fmt(a.bookings)} bookings` +
+      const bd = day(a.busiest.date), p = a.people;
+      return `Booked ahead at ${gen}: ` +
+        (p ? `<b>${fmt(p.total)} people</b> in ${fmt(a.bookings)} bookings` : `<b>${fmt(a.bookings)} bookings</b>`) +
         (a.unconfirmedBookings ? ` (${fmt(a.unconfirmedBookings)} not yet confirmed)` : '') +
+        (p && full ? `: ${fmt(p.adults)} adults, ${fmt(p.children)} children 5–18, ${fmt(p.infants)} under 5` : '') +
+        ` &middot; ${fmt(a.guestNights)} guest nights` +
         (a.busiest.guests ? ` &middot; busiest ${DAYS[bd.getDay()]} ${bd.getDate()} ${MONTHS[bd.getMonth()]}, ${fmt(a.busiest.guests)} guests` : '');
     }
 
@@ -6343,7 +6358,7 @@ const CAMP_DATA = {
           reportSvg(h => dailyChart(h, s, prev), REPORT_W, 270) + (up ? '' : monthTable(s, prev)),
           [events, up ? '' : monthTableNote(s, prev)].filter(Boolean).join(' ')),
         ...(s.inProgress && s.ahead ? [section(`${up ? 'Booked so far' : 'Booked ahead'} &middot; ${s.season}, as at ${gen}`, '', '',
-          `<p class="r-lead">${aheadText(s, gen)}</p>${aheadTable(s)}`,
+          `<p class="r-lead">${aheadText(s, gen, true)}</p>${aheadTable(s)}`,
           `Nights from ${(f => `${f.getDate()} ${MONTHS[f.getMonth()]} ${f.getFullYear()}`)(day(s.ahead.from))} to the end
            of the season, as booked on ${gen}. More bookings come in as the season goes, so later months will rise. Bookings not yet confirmed are reservations whose payment has not cleared;
            they are included. Sites booked is sites booked ÷ sites open.`)] : []),

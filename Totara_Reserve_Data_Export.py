@@ -2314,10 +2314,15 @@ def _camp_ahead(ahead_rows: list[dict], year: int, today: datetime.date,
     guests = per_night["guests"].sum().reindex(days, fill_value=0)
     booked = per_night.size().reindex(days, fill_value=0)
     unconf = ahead[ahead["unconfirmed"]]
+    # People booked: each booking's party counted once (its rows repeat it per night)
+    parties = ahead.drop_duplicates("booking")
     return {
         "from": start.isoformat(),
         **_camp_totals(ahead),
+        "people": {"total": int(parties["guests"].sum()),
+                   **{age: int(parties[age].sum()) for age in CAMP_AGES}},
         "unconfirmedBookings": int(unconf["booking"].nunique()),
+        "unconfirmedPeople": int(parties[parties["unconfirmed"]]["guests"].sum()),
         "unconfirmedGuestNights": int(unconf["guests"].sum()),
         "busiest": {"date": guests.idxmax().isoformat(), "guests": int(guests.max())},
         "byCategory": {cat: _camp_totals(dc) for cat, dc in ahead.groupby("category")},
@@ -2458,7 +2463,7 @@ def extract_campground_data() -> dict | None:
         ahead = _camp_ahead(ahead_rows, cy, today, sites)
         if ahead:
             cs["ahead"] = ahead
-            log.info(f"  {cs['season']} booked ahead: {ahead['guestNights']} guest nights, "
+            log.info(f"  {cs['season']} booked ahead: {ahead['people']['total']} people, {ahead['guestNights']} guest nights, "
                      f"{ahead['bookings']} bookings ({ahead['unconfirmedBookings']} unconfirmed)")
 
     # No season under way, but bookings open for the next one (bookings open
@@ -2470,7 +2475,7 @@ def extract_campground_data() -> dict | None:
         upcoming = _camp_ahead(ahead_rows, ny, today, sites, from_first_booked=True)
         if upcoming:
             upcoming["season"] = _camp_label(ny)
-            log.info(f"  {upcoming['season']} upcoming, booked so far: {upcoming['guestNights']} guest nights, "
+            log.info(f"  {upcoming['season']} upcoming, booked so far: {upcoming['people']['total']} people, {upcoming['guestNights']} guest nights, "
                      f"{upcoming['bookings']} bookings ({upcoming['unconfirmedBookings']} unconfirmed)")
 
     return {
