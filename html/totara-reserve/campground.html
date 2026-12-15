@@ -257,7 +257,8 @@
   <script>
     /* CAMP_DATA_START */
 const CAMP_DATA = {
-  "generated": "2026-12-16T11:16:40.861802",
+  "upcoming": null,
+  "generated": "2026-12-16T11:41:09.760402",
   "categories": [
     "Kahikatea non-powered",
     "Kahikatea powered",
@@ -4862,6 +4863,40 @@ const CAMP_DATA = {
           "date": "2026-12-31",
           "guests": 104
         },
+        "byCategory": {
+          "Kahikatea non-powered": {
+            "guestNights": 143,
+            "bookings": 16,
+            "siteNights": 41,
+            "adults": 102,
+            "children": 35,
+            "infants": 6
+          },
+          "Kahikatea powered": {
+            "guestNights": 133,
+            "bookings": 11,
+            "siteNights": 45,
+            "adults": 102,
+            "children": 20,
+            "infants": 11
+          },
+          "Kererū non-powered": {
+            "guestNights": 314,
+            "bookings": 36,
+            "siteNights": 104,
+            "adults": 197,
+            "children": 96,
+            "infants": 21
+          },
+          "Kererū powered": {
+            "guestNights": 640,
+            "bookings": 57,
+            "siteNights": 201,
+            "adults": 413,
+            "children": 180,
+            "infants": 47
+          }
+        },
         "daily": [
           3,
           3,
@@ -5447,10 +5482,12 @@ const CAMP_DATA = {
         .filter(([d]) => d >= d0 && d <= d1)
         .map(([d, v]) => [xOf(d), v])] : [];
       const aheadSvg = aheadPts.length > 1 ? (() => {
+        // Marker where counted nights stop; not when the whole axis is bookings
         const x = xOf(aFrom).toFixed(1);
-        return `<line x1="${x}" y1="${mt}" x2="${x}" y2="${mt + ch}" stroke="var(--caption)" stroke-width="1" stroke-dasharray="2 3"/>
+        const marker = aFrom > d0 ? `<line x1="${x}" y1="${mt}" x2="${x}" y2="${mt + ch}" stroke="var(--caption)" stroke-width="1" stroke-dasharray="2 3"/>
           <text x="${(+x + 5).toFixed(1)}" y="${mt + 10}" font-size="10" fill="var(--muted)"
-                stroke="#fff" stroke-width="3" paint-order="stroke">Booked ahead →</text>
+                stroke="#fff" stroke-width="3" paint-order="stroke">Booked ahead →</text>` : '';
+        return `${marker}
           <path d="${path(aheadPts)}" fill="none" stroke="var(--forest)" stroke-width="1.75" stroke-dasharray="5 3" stroke-linejoin="round"/>`;
       })() : '';
 
@@ -5699,6 +5736,37 @@ const CAMP_DATA = {
       return a.open && i >= 0 && i < a.open.length && a.open[i] ? { booked: a.booked[i], open: a.open[i] } : null;
     }
 
+    // Seasons for the buttons: the real ones, plus the coming season while it
+    // has bookings but no nights yet (August to opening night). That one is
+    // shaped like a season so the page can show it, with only booked figures.
+    function seasonList(d) {
+      const u = d.upcoming;
+      if (!u) return d.seasons;
+      return [...d.seasons, {
+        season: u.season, upcoming: true, inProgress: true, ahead: u,
+        from: u.from, to: u.from, daily: [], occupancy: null,
+        guestNights: u.guestNights, bookings: u.bookings, siteNights: u.siteNights,
+        busiest: u.busiest, byCategory: u.byCategory || {},
+      }];
+    }
+
+    // Tiles for the coming season: what is booked so far
+    function upcomingTiles(s, gen, tile) {
+      const a = s.ahead;
+      const open = a.open ? a.open.reduce((t, v) => t + v, 0) : 0;
+      const booked = a.booked.reduce((t, v) => t + v, 0);
+      const bd = day(a.busiest.date), bs = aheadSites(a, bd);
+      return `
+        ${tile(`Guest nights booked &middot; ${s.season}`, fmt(a.guestNights), `As at ${gen}`)}
+        ${tile('Bookings', fmt(a.bookings),
+            a.unconfirmedBookings ? `${fmt(a.unconfirmedBookings)} not yet confirmed` : 'All confirmed')}
+        ${tile('Sites booked', open ? pctTxt(booked / open * 100) : '–', 'Of site nights open this season')}
+        ${tile('Average stay', `${(a.bookings ? a.siteNights / a.bookings : 0).toFixed(1)}<span style="font-size:0.9rem"> nights</span>`,
+            'Nights per booking')}
+        ${tile('Busiest booked night', `${fmt(a.busiest.guests)}<span style="font-size:0.9rem"> guests</span>`,
+            longDate(bd) + (bs ? ` &middot; ${sitesPct(bs)}% of sites` : ''))}`;
+    }
+
     // One line for under the daily chart: what is booked from the update day on
     function aheadText(s, gen) {
       const a = s.inProgress && s.ahead;
@@ -5829,10 +5897,13 @@ const CAMP_DATA = {
         root.innerHTML = '<p class="card-sub">No data yet — run the export script with --only camp.</p>';
         return;
       }
-      const seasons = d.seasons;
-      if (!SEL || !seasons.some(s => s.season === SEL)) SEL = seasons[seasons.length - 1].season;
-      const si = seasons.findIndex(s => s.season === SEL);
-      const s = seasons[si], prev = si > 0 ? seasons[si - 1] : null;
+      // `all` adds the upcoming season (bookings only) to the season buttons;
+      // the every-season charts keep to `seasons`, which have real nights
+      const seasons = d.seasons, all = seasonList(d);
+      if (!SEL || !all.some(s => s.season === SEL)) SEL = all[all.length - 1].season;
+      const si = all.findIndex(s => s.season === SEL);
+      const s = all[si], prev = si > 0 ? all[si - 1] : null;
+      const up = !!s.upcoming;
       // A season under way is compared with the one before at the same point
       const base = prev ? (s.inProgress && s.prevToDate ? s.prevToDate : prev) : null;
       const stay = x => x.bookings ? x.siteNights / x.bookings : 0;
@@ -5870,13 +5941,13 @@ const CAMP_DATA = {
       const busySites = nightSites(s, busy);
       const busyTxt = busyNightsText(s);
 
-      const soFar = s.inProgress ? ' so far' : '';
+      const soFar = s.inProgress && !up ? ' so far' : '';
       const hasAhead = !!(s.inProgress && s.ahead);
       EXPORTS = {
         'daily-host': {
-          title: `Guests each night · ${s.season}${soFar}`,
+          title: `Guests ${up ? 'booked ' : ''}each night · ${s.season}${soFar}`,
           file: `Guests_each_night_${s.season}`,
-          legend: [{ label: s.season, colour: 'var(--forest)', line: true },
+          legend: [...(up ? [] : [{ label: s.season, colour: 'var(--forest)', line: true }]),
                    ...(hasAhead ? [{ label: `Booked ahead at ${gen}`, colour: 'var(--forest)', line: true, dash: true }] : []),
                    ...(prev ? [{ label: prev.season, colour: 'var(--prev)', line: true }] : [])],
         },
@@ -5908,10 +5979,11 @@ const CAMP_DATA = {
               <button class="export-btn" data-report title="Open every chart for this season as a printable report, to save as PDF">${EXPORT_ICON}Export report</button>
             </div>
             <h1>Campground</h1>
-            <div class="seasons">${seasons.map(x =>
-              `<button class="season-btn${x.season === SEL ? ' on' : ''}" data-season="${x.season}">${x.season}</button>`).join('')}</div>
+            <div class="seasons">${all.map(x =>
+              `<button class="season-btn${x.season === SEL ? ' on' : ''}" data-season="${x.season}"${x.upcoming ? ' title="Booked so far for the coming season"' : ''}>${x.season}</button>`).join('')}</div>
           </div>
           <div class="tiles">
+            ${up ? upcomingTiles(s, gen, tile) : `
             ${tile(`Guest nights &middot; ${s.season}`, fmt(s.guestNights),
                 base ? change(s.guestNights, base.guestNights, prev.season, s.inProgress) : first)}
             ${tile('Bookings', fmt(s.bookings),
@@ -5924,18 +5996,18 @@ const CAMP_DATA = {
             ${tile('Average stay', `${stay(s).toFixed(1)}<span style="font-size:0.9rem"> nights</span>`,
                 base ? change(stay(s), stay(base), prev.season, s.inProgress, 1) : first)}
             ${tile(`Busiest night${soFar}`, `${fmt(s.busiest.guests)}<span style="font-size:0.9rem"> guests</span>`,
-                longDate(busy) + (busySites ? ` &middot; ${sitesPct(busySites)}% of sites` : ''))}
+                longDate(busy) + (busySites ? ` &middot; ${sitesPct(busySites)}% of sites` : ''))}`}
           </div>
         </div>
 
         <div class="grid">
           <div class="card">
             <div class="card-head">
-              <span class="badge">Guests each night &middot; ${s.season}${soFar}</span>
+              <span class="badge">Guests ${up ? 'booked ' : ''}each night &middot; ${s.season}${soFar}</span>
               <div class="head-right">
                 ${busyTxt ? `<span class="card-sub" title="Nights with at least half the sites booked">${busyTxt}</span>` : ''}
                 <div class="legend">
-                  <span class="legend-item on"><span class="swatch line" style="background:var(--forest)"></span>${s.season}</span>
+                  ${up ? '' : `<span class="legend-item on"><span class="swatch line" style="background:var(--forest)"></span>${s.season}</span>`}
                   ${hasAhead ? `<span class="legend-item"><span class="swatch line dash" style="--c:var(--forest);background:none"></span>Booked ahead</span>` : ''}
                   ${prev ? `<span class="legend-item"><span class="swatch line" style="background:var(--prev)"></span>${prev.season}</span>` : ''}
                 </div>
@@ -5948,7 +6020,7 @@ const CAMP_DATA = {
 
           <div class="card">
             <div class="card-head">
-              <span class="badge">Guest nights by site type &middot; ${s.season}${soFar}</span>
+              <span class="badge">Guest nights ${up ? 'booked ' : ''}by site type &middot; ${s.season}${soFar}</span>
             </div>
             <div class="cat-list">${catRows}</div>
             ${CAT_NOTES[s.season] ? `<div class="card-sub">${CAT_NOTES[s.season]}</div>` : ''}
@@ -6239,12 +6311,13 @@ const CAMP_DATA = {
       const win = window.open('', '_blank');
       if (!win) { alert('Allow pop-ups for this site to open the report.'); return; }
 
-      const seasons = d.seasons;
-      const si = seasons.findIndex(x => x.season === SEL);
-      const s = seasons[si], prev = si > 0 ? seasons[si - 1] : null;
+      const seasons = d.seasons, all = seasonList(d);
+      const si = all.findIndex(x => x.season === SEL);
+      const s = all[si], prev = si > 0 ? all[si - 1] : null;
+      const up = !!s.upcoming;
       const occ = s.occupancy || null;
       const occCats = occ ? Object.keys(occ.byCategory).filter(k => occ.byCategory[k].available > 0).sort() : [];
-      const soFar = s.inProgress ? ' so far' : '';
+      const soFar = s.inProgress && !up ? ' so far' : '';
       const gd = new Date(d.generated);
       const gen = `${gd.getDate()} ${MONTHS[gd.getMonth()]} ${gd.getFullYear()}`;
       const tiles = document.querySelector('#root .tiles');
@@ -6263,18 +6336,18 @@ const CAMP_DATA = {
         </section>`;
 
       const parts = [
-        section(`Guests each night &middot; ${s.season}${soFar}`, busyNightsText(s),
-          reportLegend([{ label: s.season, colour: 'var(--forest)', line: true, on: true },
+        section(`Guests ${up ? 'booked ' : ''}each night &middot; ${s.season}${soFar}`, busyNightsText(s),
+          reportLegend([...(up ? [] : [{ label: s.season, colour: 'var(--forest)', line: true, on: true }]),
                         ...(s.inProgress && s.ahead ? [{ label: 'Booked ahead', colour: 'var(--forest)', line: true, dash: true }] : []),
                         ...(prev ? [{ label: `${prev.season}, same dates`, colour: 'var(--prev)', line: true }] : [])]),
-          reportSvg(h => dailyChart(h, s, prev), REPORT_W, 270) + monthTable(s, prev),
-          [events, monthTableNote(s, prev)].filter(Boolean).join(' ')),
-        ...(s.inProgress && s.ahead ? [section(`Booked ahead &middot; ${s.season}, as at ${gen}`, '', '',
+          reportSvg(h => dailyChart(h, s, prev), REPORT_W, 270) + (up ? '' : monthTable(s, prev)),
+          [events, up ? '' : monthTableNote(s, prev)].filter(Boolean).join(' ')),
+        ...(s.inProgress && s.ahead ? [section(`${up ? 'Booked so far' : 'Booked ahead'} &middot; ${s.season}, as at ${gen}`, '', '',
           `<p class="r-lead">${aheadText(s, gen)}</p>${aheadTable(s)}`,
-          `Nights from ${gen} to the end of the season, as booked on that day. More bookings come in as the season
-           goes, so later months will rise. Bookings not yet confirmed are reservations whose payment has not cleared;
+          `Nights from ${(f => `${f.getDate()} ${MONTHS[f.getMonth()]} ${f.getFullYear()}`)(day(s.ahead.from))} to the end
+           of the season, as booked on ${gen}. More bookings come in as the season goes, so later months will rise. Bookings not yet confirmed are reservations whose payment has not cleared;
            they are included. Sites booked is sites booked ÷ sites open.`)] : []),
-        section(`Guest nights by site type &middot; ${s.season}${soFar}`, '', '',
+        section(`Guest nights ${up ? 'booked ' : ''}by site type &middot; ${s.season}${soFar}`, '', '',
           `<div class="cat-list">${cats ? cats.innerHTML : ''}</div>`, CAT_NOTES[s.season] || ''),
         section('Average guests per night, by month &middot; every season', '',
           reportLegend(seasons.map((x, i) => ({ label: x.season + (x.inProgress ? ' (so far)' : ''),
@@ -6400,7 +6473,8 @@ const CAMP_DATA = {
     <div class="r-top">
       <div class="eyebrow">Tōtara Reserve Regional Park</div>
       <h1>Campground report &middot; ${s.season} season</h1>
-      <div class="r-sub">${s.inProgress ? `Season under way: figures as at ${gen}${prev ? `, compared with the same point in ${prev.season}` : ''}`
+      <div class="r-sub">${up ? `Coming season: bookings as at ${gen}. No guests have stayed yet; the figures are what is booked so far.`
+                         : s.inProgress ? `Season under way: figures as at ${gen}${prev ? `, compared with the same point in ${prev.season}` : ''}`
                                          : `Full season${prev ? `, compared with ${prev.season}` : ''}`}</div>
     </div>
     <div class="tiles">${tiles ? tiles.innerHTML : ''}</div>
@@ -6419,11 +6493,13 @@ const CAMP_DATA = {
     function drawCharts() {
       const d = CAMP_DATA;
       if (!d || !d.seasons || !d.seasons.length) return;
-      const si = d.seasons.findIndex(s => s.season === SEL);
+      const all = seasonList(d);
+      const si = all.findIndex(s => s.season === SEL);
+      if (si < 0) return;
       const hosts = {
-        'daily-host':   h => dailyChart(h, d.seasons[si], si > 0 ? d.seasons[si - 1] : null),
-        'monthly-host': h => (!d.seasons[si].occupancy || MONTH_MODE === 'guests' ? monthlyChart(h, d.seasons)
-                              : MONTH_MODE === 'occ' ? occupancyChart(h, d.seasons[si]) : weekendsChart(h, d.seasons[si])),
+        'daily-host':   h => dailyChart(h, all[si], si > 0 ? all[si - 1] : null),
+        'monthly-host': h => (!all[si].occupancy || MONTH_MODE === 'guests' ? monthlyChart(h, d.seasons)
+                              : MONTH_MODE === 'occ' ? occupancyChart(h, all[si]) : weekendsChart(h, all[si])),
         'ages-host':    h => agesChart(h, d.seasons),
       };
       for (const [id, draw] of Object.entries(hosts)) {

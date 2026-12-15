@@ -2291,6 +2291,44 @@ def _camp_totals(nights: pd.DataFrame) -> dict:
     }
 
 
+def _camp_ahead(ahead_rows: list[dict], year: int, today: datetime.date,
+                sites: list[dict] | None, from_first_booked: bool = False) -> dict | None:
+    """Booked ahead for one season: nights from today to its end, as booked at
+    this run. Counts only, same fields as the season figures. None if nothing
+    is booked.
+
+    from_first_booked: start at the first booked night instead of today. For a
+    season not yet open (bookings open in August, guests come from late
+    October), so the closed months aren't counted as nights open."""
+    ahead = pd.DataFrame(ahead_rows)
+    if ahead.empty:
+        return None
+    ahead = ahead[ahead["date"].map(_camp_season_year) == year].copy()
+    if ahead.empty:
+        return None
+    ahead["guests"] = ahead[list(CAMP_AGES)].sum(axis=1)
+    start = max(today, ahead["date"].min()) if from_first_booked else today
+    end = max(datetime.date(year + 1, 4, 30), ahead["date"].max())
+    days = [start + datetime.timedelta(days=i) for i in range((end - start).days + 1)]
+    per_night = ahead.groupby("date")
+    guests = per_night["guests"].sum().reindex(days, fill_value=0)
+    booked = per_night.size().reindex(days, fill_value=0)
+    unconf = ahead[ahead["unconfirmed"]]
+    return {
+        "from": start.isoformat(),
+        **_camp_totals(ahead),
+        "unconfirmedBookings": int(unconf["booking"].nunique()),
+        "unconfirmedGuestNights": int(unconf["guests"].sum()),
+        "busiest": {"date": guests.idxmax().isoformat(), "guests": int(guests.max())},
+        "byCategory": {cat: _camp_totals(dc) for cat, dc in ahead.groupby("category")},
+        "daily": [int(v) for v in guests],
+        # Sites booked and open each night, all sites (open is None without
+        # a site list from Newbook)
+        "booked": [int(v) for v in booked],
+        "open": [sum(_camp_open_sites(sites, d).values()) for d in days] if sites else None,
+    }
+
+
 def extract_campground_data() -> dict | None:
     """Guest numbers per season, month, day, site category and age group.
 
@@ -2416,35 +2454,27 @@ def extract_campground_data() -> dict | None:
                 "busiest": {"date": daily.idxmax().isoformat(), "guests": int(daily.max())},
             }
 
-        # Booked ahead: nights from today to the end of the season under way,
-        # as booked at this run. Counts only, same fields as the season figures.
-        ahead = pd.DataFrame(ahead_rows)
-        if not ahead.empty:
-            ahead = ahead[ahead["date"].map(_camp_season_year) == cy]
-        if not ahead.empty:
-            ahead["guests"] = ahead[list(CAMP_AGES)].sum(axis=1)
-            end = max(datetime.date(cy + 1, 4, 30), ahead["date"].max())
-            days = [today + datetime.timedelta(days=i) for i in range((end - today).days + 1)]
-            per_night = ahead.groupby("date")
-            guests = per_night["guests"].sum().reindex(days, fill_value=0)
-            booked = per_night.size().reindex(days, fill_value=0)
-            unconf = ahead[ahead["unconfirmed"]]
-            cs["ahead"] = {
-                "from": today.isoformat(),
-                **_camp_totals(ahead),
-                "unconfirmedBookings": int(unconf["booking"].nunique()),
-                "unconfirmedGuestNights": int(unconf["guests"].sum()),
-                "busiest": {"date": guests.idxmax().isoformat(), "guests": int(guests.max())},
-                "daily": [int(v) for v in guests],
-                # Sites booked and open each night, all sites (open is None
-                # without a site list from Newbook)
-                "booked": [int(v) for v in booked],
-                "open": [sum(_camp_open_sites(sites, d).values()) for d in days] if sites else None,
-            }
-            log.info(f"  {cs['season']} booked ahead: {cs['ahead']['guestNights']} guest nights, "
-                     f"{cs['ahead']['bookings']} bookings ({cs['ahead']['unconfirmedBookings']} unconfirmed)")
+        # Booked ahead for the season under way
+        ahead = _camp_ahead(ahead_rows, cy, today, sites)
+        if ahead:
+            cs["ahead"] = ahead
+            log.info(f"  {cs['season']} booked ahead: {ahead['guestNights']} guest nights, "
+                     f"{ahead['bookings']} bookings ({ahead['unconfirmedBookings']} unconfirmed)")
+
+    # No season under way, but bookings open for the next one (bookings open
+    # in August, the first guests come in late October): that season has no
+    # nights yet, so its bookings go out on their own as "upcoming"
+    upcoming = None
+    ny = _camp_season_year(today)
+    if not current and ny not in years:
+        upcoming = _camp_ahead(ahead_rows, ny, today, sites, from_first_booked=True)
+        if upcoming:
+            upcoming["season"] = _camp_label(ny)
+            log.info(f"  {upcoming['season']} upcoming, booked so far: {upcoming['guestNights']} guest nights, "
+                     f"{upcoming['bookings']} bookings ({upcoming['unconfirmedBookings']} unconfirmed)")
 
     return {
+        "upcoming": upcoming,
         "generated": datetime.datetime.now().isoformat(),
         "categories": sorted(df["category"].unique().tolist()),
         "seasons": seasons,
