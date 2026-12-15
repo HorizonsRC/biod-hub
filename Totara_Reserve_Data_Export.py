@@ -2324,9 +2324,12 @@ def extract_campground_data() -> dict | None:
         log.exception("  Newbook sites_list failed — occupancy left out")
         sites = None
 
-    rows = []
+    # Nights already passed go in rows; nights from today on go in ahead_rows,
+    # shown on the page as "booked ahead", never mixed into the season figures
+    rows, ahead_rows = [], []
     for b in bookings.values():
-        if any(s in str(b["booking_status"]).lower() for s in CAMP_SKIP_STATUS):
+        status = str(b["booking_status"]).lower()
+        if any(s in status for s in CAMP_SKIP_STATUS):
             continue
         try:
             arr = datetime.date.fromisoformat(str(b["booking_arrival"])[:10])
@@ -2336,9 +2339,14 @@ def extract_campground_data() -> dict | None:
             continue
         ages = {age: int(b[field] or 0) for age, field in CAMP_AGES.items()}
         n = arr
-        while n < dep and n < today:
-            rows.append({"date": n, "booking": b["booking_id"],
-                         "category": b["category_name"] or "Unknown", **ages})
+        while n < dep:
+            row = {"date": n, "booking": b["booking_id"],
+                   "category": b["category_name"] or "Unknown", **ages}
+            if n < today:
+                rows.append(row)
+            else:
+                # Unconfirmed = payment not cleared yet; counted, and reported apart
+                ahead_rows.append({**row, "unconfirmed": "unconfirmed" in status})
             n += datetime.timedelta(days=1)
     # An empty answer from a feed is not the same as nothing being there.
     if not rows:
@@ -2407,6 +2415,34 @@ def extract_campground_data() -> dict | None:
                 **_camp_totals(dp),
                 "busiest": {"date": daily.idxmax().isoformat(), "guests": int(daily.max())},
             }
+
+        # Booked ahead: nights from today to the end of the season under way,
+        # as booked at this run. Counts only, same fields as the season figures.
+        ahead = pd.DataFrame(ahead_rows)
+        if not ahead.empty:
+            ahead = ahead[ahead["date"].map(_camp_season_year) == cy]
+        if not ahead.empty:
+            ahead["guests"] = ahead[list(CAMP_AGES)].sum(axis=1)
+            end = max(datetime.date(cy + 1, 4, 30), ahead["date"].max())
+            days = [today + datetime.timedelta(days=i) for i in range((end - today).days + 1)]
+            per_night = ahead.groupby("date")
+            guests = per_night["guests"].sum().reindex(days, fill_value=0)
+            booked = per_night.size().reindex(days, fill_value=0)
+            unconf = ahead[ahead["unconfirmed"]]
+            cs["ahead"] = {
+                "from": today.isoformat(),
+                **_camp_totals(ahead),
+                "unconfirmedBookings": int(unconf["booking"].nunique()),
+                "unconfirmedGuestNights": int(unconf["guests"].sum()),
+                "busiest": {"date": guests.idxmax().isoformat(), "guests": int(guests.max())},
+                "daily": [int(v) for v in guests],
+                # Sites booked and open each night, all sites (open is None
+                # without a site list from Newbook)
+                "booked": [int(v) for v in booked],
+                "open": [sum(_camp_open_sites(sites, d).values()) for d in days] if sites else None,
+            }
+            log.info(f"  {cs['season']} booked ahead: {cs['ahead']['guestNights']} guest nights, "
+                     f"{cs['ahead']['bookings']} bookings ({cs['ahead']['unconfirmedBookings']} unconfirmed)")
 
     return {
         "generated": datetime.datetime.now().isoformat(),
